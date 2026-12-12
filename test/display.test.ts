@@ -1144,10 +1144,12 @@ test("automatic failures and append failures can be retried manually without ret
 
   assert.equal(calls, 6);
   assert.equal(extension.appendedEntries.length, 1);
-  assert.deepEqual(testContext.notifications, [
-    { message: "SLYE could not create a rewrite.", type: "warning" },
-    { message: "The latest response already has a SLYE rewrite.", type: "info" },
-  ]);
+  assert.equal(testContext.notifications.length, 2);
+  assertSlyeWarning(testContext.notifications.slice(0, 1));
+  assert.deepEqual(testContext.notifications[1], {
+    message: "The latest response already has a SLYE rewrite.",
+    type: "info",
+  });
 });
 
 test("an automatic request and a manual request claim the target before either can duplicate it", async (t) => {

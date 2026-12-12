@@ -383,7 +383,12 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
         return { kind: "cancelled" };
       }
       if (simple.kind !== "success" || rewrite.kind !== "success") {
-        return { kind: "failed" };
+        // Either tab failing fails the pair; keep the first reason that
+        // is not cancelled, so the notification can say why.
+        const reason = [simple, rewrite]
+          .map((outcome) => (outcome.kind === "failed" ? outcome.reason : undefined))
+          .find((value): value is string => value !== undefined && value.trim() !== "");
+        return { kind: "failed", reason };
       }
 
       await pi.appendEntry<RewriteEntryData>(REWRITE_ENTRY_TYPE, {
