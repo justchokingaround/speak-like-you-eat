@@ -34,6 +34,20 @@ const REWRITE_ENTRY_TYPE = "slye.rewrite";
 const NO_TARGET_MESSAGE = "There is no latest completed response to rewrite.";
 const DUPLICATE_MESSAGE = "The latest response already has a SLYE rewrite.";
 const IN_FLIGHT_MESSAGE = "SLYE is already rewriting the latest response.";
+const FAILURE_MESSAGE = "SLYE could not create a rewrite.";
+
+// Failures used to be swallowed and reported as one fixed sentence, so a
+// provider error, the deadline, and a stopped or empty answer looked the
+// same. `reason` (model-rewrite.ts) now rides along and is shown.
+function failureMessage(reason?: string): string {
+  const detail = reason?.trim();
+  return detail === undefined || detail === "" ? FAILURE_MESSAGE : `${FAILURE_MESSAGE} ${detail}`;
+}
+
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replaceAll(/\s+/g, " ").trim().slice(0, 240);
+}
 
 type SlyePaths = {
   global: string;
@@ -145,10 +159,10 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
         ctx.ui.setWorkingMessage("Rewriting AI-speak…");
         const outcome = await rewriteTarget(ctx, model, prepared, ctx.signal);
         if (outcome.kind === "failed") {
-          notifyProcessingWarning(ctx);
+          notifyProcessingWarning(ctx, failureMessage(outcome.reason));
         }
-      } catch {
-        notifyProcessingWarning(ctx);
+      } catch (error: unknown) {
+        notifyProcessingWarning(ctx, failureMessage(errorMessage(error)));
       } finally {
         try {
           ctx.ui.setWorkingMessage();
@@ -252,15 +266,15 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
         const loader = new BorderedLoader(tui, theme, "Rewriting AI-speak…");
         void rewriteTarget(ctx, model, inspection.prepared, loader.signal)
           .then(done)
-          .catch(() => done({ kind: "failed" }));
+          .catch((error: unknown) => done({ kind: "failed", reason: errorMessage(error) }));
         return loader;
       });
 
       if (outcome.kind === "failed") {
-        notifyProcessingWarning(ctx);
+        notifyProcessingWarning(ctx, failureMessage(outcome.reason));
       }
-    } catch {
-      notifyProcessingWarning(ctx);
+    } catch (error: unknown) {
+      notifyProcessingWarning(ctx, failureMessage(errorMessage(error)));
     } finally {
       inFlightTargetEntryIds.delete(inspection.prepared.entryId);
     }
@@ -394,7 +408,7 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
     ctx.ui.notify(message, "warning");
   }
 
-  function notifyProcessingWarning(ctx: ExtensionContext, message = "SLYE could not create a rewrite."): void {
+  function notifyProcessingWarning(ctx: ExtensionContext, message = FAILURE_MESSAGE): void {
     if (hasShownProcessingWarning) {
       return;
     }

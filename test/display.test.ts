@@ -276,6 +276,14 @@ function createContext(options: {
   };
 }
 
+// A failure notification always keeps the sentence it had, followed by the
+// reason when there is one, so the cause is visible without reading code.
+function assertSlyeWarning(notifications: readonly { message: string; type?: string | undefined }[]): void {
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0]?.type, "warning");
+  assert.match(notifications[0]?.message ?? "", /^SLYE could not create a rewrite\./);
+}
+
 test("calls the configured authenticated model twice with an isolated exact rewrite payload", async (t) => {
   const directory = await setupConfiguredDirectory(t, true);
   const firstTargetBlock = "first target block ".repeat(12);
@@ -494,7 +502,7 @@ test("warns and remains retryable when ELI5 fails", async (t) => {
   await extension.endAgent({ type: "agent_end", messages: [target] } as AgentEndEvent, failed.context);
 
   assert.deepEqual(extension.appendedEntries, []);
-  assert.deepEqual(failed.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(failed.notifications);
 
   const retried = createContext({ cwd: directory, branch });
   await extension.command.handler("", retried.context);
@@ -521,7 +529,7 @@ test("warns and remains retryable when Light fails but ELI5 succeeds", async (t)
   await extension.endAgent({ type: "agent_end", messages: [target] } as AgentEndEvent, failed.context);
 
   assert.deepEqual(extension.appendedEntries, []);
-  assert.deepEqual(failed.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(failed.notifications);
 
   const retried = createContext({ cwd: directory, branch });
   await extension.command.handler("", retried.context);
@@ -809,7 +817,7 @@ test("provider, non-stop, and empty failures leave the original alone and warn o
   await extension.endAgent({ type: "agent_end", messages: [emptyTarget] } as AgentEndEvent, emptyFailure.context);
 
   assert.deepEqual(extension.appendedEntries, []);
-  assert.deepEqual(providerFailure.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(providerFailure.notifications);
   assert.deepEqual(nonStopFailure.notifications, []);
   assert.deepEqual(emptyFailure.notifications, []);
 });
@@ -826,7 +834,7 @@ test("an append failure on the tabs path leaves the original alone and warns", a
   await extension.endAgent({ type: "agent_end", messages: [target] } as AgentEndEvent, testContext.context);
 
   assert.deepEqual(extension.appendedEntries, []);
-  assert.deepEqual(testContext.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(testContext.notifications);
 });
 
 test("an unexpected processing failure leaves the original alone and warns once", async (t) => {
@@ -844,7 +852,7 @@ test("an unexpected processing failure leaves the original alone and warns once"
   await extension.endAgent(event, testContext.context);
 
   assert.deepEqual(extension.appendedEntries, []);
-  assert.deepEqual(testContext.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(testContext.notifications);
 });
 
 test("manual branch failures leave the original alone and warn once", async (t) => {
@@ -861,7 +869,7 @@ test("manual branch failures leave the original alone and warn once", async (t) 
 
   assert.equal(testContext.completionCalls, 0);
   assert.deepEqual(extension.appendedEntries, []);
-  assert.deepEqual(testContext.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(testContext.notifications);
 });
 
 test("automatic working-message failures release the target for a manual retry without reattempting automatically", async (t) => {
@@ -876,7 +884,7 @@ test("automatic working-message failures release the target for a manual retry w
   await extension.endAgent(event, failed.context);
 
   assert.equal(failed.completionCalls, 0);
-  assert.deepEqual(failed.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(failed.notifications);
 
   const retried = createContext({ cwd: directory, branch });
   await extension.command.handler("", retried.context);
@@ -895,7 +903,7 @@ test("manual custom UI failures release the target for a later retry", async (t)
   await extension.command.handler("", failed.context);
 
   assert.equal(failed.completionCalls, 0);
-  assert.deepEqual(failed.notifications, [{ message: "SLYE could not create a rewrite.", type: "warning" }]);
+  assertSlyeWarning(failed.notifications);
 
   const retried = createContext({ cwd: directory, branch });
   await extension.command.handler("", retried.context);

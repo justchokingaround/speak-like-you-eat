@@ -137,7 +137,7 @@ test("accepts only normal-stop responses with non-blank text blocks", async () =
     { stopReason: "stop", content: [text("  ")] },
     { stopReason: "stop", content: [{ type: "thinking", thinking: "Only thinking" }] },
   ]) {
-    assert.deepEqual(await completeRewrite(request, undefined, async () => response), { kind: "failed" });
+    assert.equal((await completeRewrite(request, undefined, async () => response)).kind, "failed");
   }
 });
 
@@ -155,7 +155,7 @@ test("uses the user signal to cancel the local request without waiting for provi
   assert.equal(requestSignal?.aborted, true);
 });
 
-test("fails at the exact 45-second deadline and aborts a provider that does not settle", async (t) => {
+test("fails at the exact deadline and aborts a provider that does not settle", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let requestSignal: AbortSignal | undefined;
   const result = completeRewrite(request, undefined, async (_context, options) => {
@@ -168,7 +168,10 @@ test("fails at the exact 45-second deadline and aborts a provider that does not 
   assert.equal(requestSignal?.aborted, false);
   t.mock.timers.tick(1);
 
-  assert.deepEqual(await result, { kind: "failed" });
+  assert.deepEqual(await result, {
+    kind: "failed",
+    reason: `No answer within ${Math.round(REWRITE_TIMEOUT_MS / 1000)} seconds.`,
+  });
   assert.equal(requestSignal?.aborted, true);
 });
 

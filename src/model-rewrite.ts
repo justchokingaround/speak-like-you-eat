@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { RewriteRequest } from "./rewrite.ts";
 
-export const REWRITE_TIMEOUT_MS = 45_000;
+export const REWRITE_TIMEOUT_MS = 120_000;
 const REWRITE_REMINDER = "Rewrite the target above. Return only its rewritten text; do not answer it.";
 const ELI5_REMINDER =
   "Rewrite the target above using the structure from your instructions. Return only the rewritten text.";
 
-export type RewriteOutcome = { kind: "success"; display: string } | { kind: "cancelled" } | { kind: "failed" };
+export type RewriteOutcome =
+  | { kind: "success"; display: string }
+  | { kind: "cancelled" }
+  | { kind: "failed"; reason?: string };
 
 type RewriteContext = {
   systemPrompt: string;
@@ -120,7 +123,7 @@ export async function completeRewrite(
       sessionId: randomUUID(),
     }).then(
       (response) => ({ kind: "completed" as const, response }),
-      () => ({ kind: "failed" as const }),
+      (error: unknown) => ({ kind: "failed" as const, reason: describeRequestFailure(error) }),
     );
 
     const userCancellation = new Promise<{ kind: "cancelled" }>((resolve) => {
@@ -136,9 +139,12 @@ export async function completeRewrite(
       removeUserAbortListener = () => userSignal.removeEventListener("abort", cancel);
     });
 
-    const timeoutFailure = new Promise<{ kind: "timedOut" }>((resolve) => {
+    const timeoutFailure = new Promise<{ kind: "timedOut"; reason: string }>((resolve) => {
       timeout = setTimeout(() => {
-        resolve({ kind: "timedOut" });
+        resolve({
+          kind: "timedOut",
+          reason: `No answer within ${Math.round(REWRITE_TIMEOUT_MS / 1000)} seconds.`,
+        });
         requestController.abort();
       }, REWRITE_TIMEOUT_MS);
     });
@@ -147,14 +153,17 @@ export async function completeRewrite(
     if (result.kind === "cancelled") {
       return result;
     }
-    if (result.kind === "timedOut" || result.kind === "failed") {
-      return { kind: "failed" };
+    if (result.kind === "timedOut") {
+      return { kind: "failed", reason: result.reason };
+    }
+    if (result.kind === "failed") {
+      return { kind: "failed", reason: result.reason };
     }
 
-    const display = getRewriteText(result.response);
-    return display === undefined ? { kind: "failed" } : { kind: "success", display };
-  } catch {
-    return { kind: "failed" };
+    const text = getRewriteText(result.response);
+    return "reason" in text ? { kind: "failed", reason: text.reason } : { kind: "success", display: text.text };
+  } catch (error: unknown) {
+    return { kind: "failed", reason: describeRequestFailure(error) };
   } finally {
     if (timeout !== undefined) {
       clearTimeout(timeout);
@@ -163,9 +172,21 @@ export async function completeRewrite(
   }
 }
 
-function getRewriteText(response: RewriteResponse): string | undefined {
-  if (response.stopReason !== "stop" || !Array.isArray(response.content)) {
-    return undefined;
+// The reason travels with the failure so the notification says what went
+// wrong (provider error, deadline, a stopped or empty answer) instead of
+// only "could not create a rewrite", which made the cause unguessable.
+function describeRequestFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const clean = message.replaceAll(/\s+/g, " ").trim();
+  return clean === "" ? "The provider request failed." : `The provider request failed: ${clean.slice(0, 240)}`;
+}
+
+function getRewriteText(response: RewriteResponse): { text: string } | { reason: string } {
+  if (response.stopReason !== "stop") {
+    return { reason: `The answer did not complete (stopped: ${response.stopReason}).` };
+  }
+  if (!Array.isArray(response.content)) {
+    return { reason: "The answer had no readable content." };
   }
 
   const textBlocks: string[] = [];
@@ -176,10 +197,10 @@ function getRewriteText(response: RewriteResponse): string | undefined {
   }
 
   if (!textBlocks.some((text) => text.trim() !== "")) {
-    return undefined;
+    return { reason: "The answer had no text." };
   }
 
-  return textBlocks.join("\n\n");
+  return { text: textBlocks.join("\n\n") };
 }
 
 function isTextBlock(block: unknown): block is { type: "text"; text: string } {
