@@ -31,10 +31,18 @@ const MISSING_MODEL_GUIDANCE =
 const MODEL_SCOPE_ALL = "All projects";
 const MODEL_SCOPE_PROJECT = "This project only";
 const REWRITE_ENTRY_TYPE = "slye.rewrite";
+const MODEL_PICKER_NEEDS_TUI =
+  "SLYE's model picker needs Pi's terminal UI. Run /slye model there, or set the model in slye.json.";
 const NO_TARGET_MESSAGE = "There is no latest completed response to rewrite.";
 const DUPLICATE_MESSAGE = "The latest response already has a SLYE rewrite.";
 const IN_FLIGHT_MESSAGE = "SLYE is already rewriting the latest response.";
 const FAILURE_MESSAGE = "SLYE could not create a rewrite.";
+// Pi's TUI draws the card itself; RPC clients (pilish, editors) read the
+// appended entry and draw it themselves. `print` and `json` have no reader,
+// so they never spend a provider request.
+function hostsRewrites(mode: ExtensionContext["mode"]): boolean {
+  return mode === "tui" || mode === "rpc";
+}
 
 // Failures used to be swallowed and reported as one fixed sentence, so a
 // provider error, the deadline, and a stopped or empty answer looked the
@@ -108,7 +116,7 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
   }
 
   pi.on("session_start", async (_event, ctx) => {
-    if (ctx.mode !== "tui") {
+    if (!hostsRewrites(ctx.mode)) {
       return;
     }
 
@@ -134,7 +142,7 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
   });
 
   pi.on("agent_end", async (event, ctx) => {
-    if (ctx.mode !== "tui") {
+    if (!hostsRewrites(ctx.mode)) {
       return;
     }
 
@@ -184,7 +192,7 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
       return matches.length === 0 ? null : matches.map((value) => ({ value, label: value }));
     },
     handler: async (args, ctx) => {
-      if (ctx.mode !== "tui") {
+      if (!hostsRewrites(ctx.mode)) {
         return;
       }
 
@@ -198,6 +206,12 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
         return;
       }
       if (command === "model") {
+        // The picker is a terminal UI; an RPC client gets the reason instead
+        // of a picker that resolves to nothing.
+        if (ctx.mode !== "tui") {
+          ctx.ui.notify(MODEL_PICKER_NEEDS_TUI, "warning");
+          return;
+        }
         const effectiveConfig = await loadConfig(ctx);
         const enabled = effectiveConfig.kind === "valid" ? effectiveConfig.config.enabled : false;
         await chooseAndSaveModel(ctx, enabled);
@@ -239,6 +253,10 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
         ? resolveUsableModel(ctx, effectiveConfig.config.model)
         : undefined;
     if (model === undefined) {
+      if (ctx.mode !== "tui") {
+        ctx.ui.notify(MODEL_PICKER_NEEDS_TUI, "warning");
+        return;
+      }
       model = await chooseAndSaveModel(ctx, false);
       if (model === undefined) {
         return;
@@ -262,13 +280,21 @@ export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boo
     }
 
     try {
-      const outcome = await ctx.ui.custom<RewriteOutcome>((tui, theme, _keybindings, done) => {
-        const loader = new BorderedLoader(tui, theme, "Rewriting AI-speak…");
-        void rewriteTarget(ctx, model, inspection.prepared, loader.signal)
-          .then(done)
-          .catch((error: unknown) => done({ kind: "failed", reason: errorMessage(error) }));
-        return loader;
-      });
+      // RPC clients have no terminal widget to host the loader; the rewrite
+      // itself is the same call either way.
+      const outcome =
+        ctx.mode === "tui"
+          ? await ctx.ui.custom<RewriteOutcome>((tui, theme, _keybindings, done) => {
+              const loader = new BorderedLoader(tui, theme, "Rewriting AI-speak…");
+              void rewriteTarget(ctx, model, inspection.prepared, loader.signal)
+                .then(done)
+                .catch((error: unknown) => done({ kind: "failed", reason: errorMessage(error) }));
+              return loader;
+            })
+          : await rewriteTarget(ctx, model, inspection.prepared, undefined);
+      if (outcome.kind === "cancelled") {
+        return;
+      }
 
       if (outcome.kind === "failed") {
         notifyProcessingWarning(ctx, failureMessage(outcome.reason));

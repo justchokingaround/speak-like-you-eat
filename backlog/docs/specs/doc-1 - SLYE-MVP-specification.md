@@ -13,7 +13,7 @@ The MVP implementation and sandbox gates are complete. The public two-phase benc
 
 ## Scope
 
-SLYE operates only in Pi's and Oh My Pi's (OMP's) interactive TUIs. Outside an interactive host TUI it is a no-op.
+SLYE operates in Pi's interactive TUI, in Pi's RPC mode, and in Oh My Pi's (OMP's) interactive TUI. Pi's `print` and `json` modes have no reader, so there SLYE is a no-op and spends no provider request. In RPC mode the card is still appended as a `slye.rewrite` custom entry, which Pi announces with an `entry_appended` event; the client draws it (pilish draws the Light rewrite under the answer). The tab switcher and the model picker need a terminal, so in RPC mode the card carries both texts but only the client's choice is shown, and `/slye model` reports that the picker needs the terminal UI.
 
 Pi loads the existing `src/index.ts` implementation, which loads the shared `src/tabs.ts` renderer. `tabs.ts` accesses Pi-only helpers through its namespace import, so OMP can load the shared implementation while tabs are false. OMP loads `src/omp.ts`, a host adapter around that implementation. The adapter translates persistent rewrite rendering and storage to OMP custom messages, normalizes resumed entries for duplicate detection, and filters every `slye.rewrite` custom message from model context before provider request assembly.
 

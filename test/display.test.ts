@@ -93,7 +93,7 @@ function createContext(options: {
   cwd: string;
   branch: SessionEntry[];
   projectTrusted?: boolean;
-  mode?: "tui" | "print";
+  mode?: "tui" | "rpc" | "print";
   modelUsable?: boolean;
   malformedThinking?: boolean;
   signal?: AbortSignal;
@@ -146,9 +146,10 @@ function createContext(options: {
       ? { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null }
       : undefined,
   };
+  const mode = options.mode ?? "tui";
   const complete = options.complete ?? (async () => response("stop", [text("Plain response.")]));
   const context = {
-    mode: options.mode ?? "tui",
+    mode,
     cwd: options.cwd,
     signal: options.signal,
     ui: {
@@ -168,6 +169,11 @@ function createContext(options: {
       custom<T>(
         factory: (tui: unknown, theme: unknown, keybindings: unknown, done: (result: T) => void) => CustomComponent,
       ) {
+        // Pi returns undefined for custom() outside the terminal UI, so RPC
+        // clients never see a component factory run.
+        if (mode !== "tui") {
+          return Promise.resolve(undefined);
+        }
         if (customFailures > 0) {
           customFailures -= 1;
           throw new Error("custom UI failed");
@@ -384,6 +390,51 @@ test("saves both rewrite texts after two model calls", async (t) => {
       data: { display: "Simple response.", rewrite: "Rewrite response.", targetEntryId: "target", modelName: "model" },
     },
   ]);
+});
+
+test("rewrites automatically in RPC mode, where the client draws the card", async (t) => {
+  const directory = await setupConfiguredDirectory(t, true);
+  const target = longAssistant();
+  const branch = [entry("target", target)];
+  const extension = createExtension();
+  const testContext = createContext({ cwd: directory, branch, mode: "rpc" });
+
+  await extension.endAgent({ type: "agent_end", messages: [target] } as AgentEndEvent, testContext.context);
+
+  assert.equal(testContext.completionCalls, 2);
+  assert.deepEqual(extension.appendedEntries, [
+    {
+      customType: "slye.rewrite",
+      data: { display: "Plain response.", rewrite: "Plain response.", targetEntryId: "target", modelName: "model" },
+    },
+  ]);
+});
+
+test("manual /slye rewrites in RPC mode without a terminal loader", async (t) => {
+  const directory = await setupConfiguredDirectory(t, true);
+  const target = longAssistant([text("Short response.")]);
+  const extension = createExtension();
+  const testContext = createContext({ cwd: directory, branch: [entry("target", target)], mode: "rpc" });
+
+  await extension.command.handler("", testContext.context);
+
+  assert.equal(testContext.waitForIdleCalls, 1);
+  assert.equal(testContext.completionCalls, 2);
+  assert.equal(extension.appendedEntries.length, 1);
+  assert.deepEqual(testContext.notifications, []);
+});
+
+test("says the model picker needs the terminal UI in RPC mode", async (t) => {
+  const directory = await setupConfiguredDirectory(t, true);
+  const extension = createExtension();
+  const testContext = createContext({ cwd: directory, branch: [], mode: "rpc" });
+
+  await extension.command.handler("model", testContext.context);
+
+  assert.equal(testContext.completionCalls, 0);
+  assert.equal(testContext.notifications.length, 1);
+  assert.equal(testContext.notifications[0]?.type, "warning");
+  assert.match(testContext.notifications[0]?.message ?? "", /model picker needs Pi's terminal UI/);
 });
 
 test("reloads a global custom prompt for automatic rewrites of different targets", async (t) => {

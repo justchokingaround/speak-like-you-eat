@@ -58,6 +58,10 @@ On both Pi and OMP, the name of the model that made the card appears small on th
 
 SLYE automatically uses the selected model's lowest supported thinking level. Automatic rewriting requires a normally completed final response with at least 200 non-whitespace prose characters outside fenced code. Manual `/slye` uses the same normal-completion, prose, and no-tool-call requirements, but has no 200-character minimum.
 
+### RPC clients (pilish, editors)
+
+In Pi's RPC mode the card cannot be drawn by Pi, so SLYE appends it as a `slye.rewrite` custom entry and announces it with Pi's `entry_appended` event; the client draws it. Pilish shows the Light rewrite under the answer. The tab switcher and the model picker need a terminal, so `/slye model` reports that instead of opening, and the ELI5 text stays in the entry for clients that want it. Automatic mode works the same as in the TUI.
+
 ### Custom system prompt
 
 To replace the built-in Light prompt with your own `slye-prompt.md`, follow [Customize the SLYE system prompt](backlog/docs/runbooks/doc-6%20-%20Customize-the-SLYE-system-prompt.md).
