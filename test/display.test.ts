@@ -1255,20 +1255,20 @@ test("renders tabbed cards, switches every card on click, and switches back with
 
   const card = extension.renderer(entry, { expanded: false }, theme as never);
   const secondCard = extension.renderer({ ...entry, id: "saved-two" }, { expanded: false }, theme as never);
-  assert.match(card?.render(120).join("\n") ?? "", /<bold><accent>\[ ELI5 \]<\/accent><\/bold>/);
-  assert.match(secondCard?.render(120).join("\n") ?? "", /Rewrite text/);
+  assert.match(card?.render(120).join("\n") ?? "", /<bold><accent>\[ Light \]<\/accent><\/bold>/);
+  assert.match(secondCard?.render(120).join("\n") ?? "", /Simple text/);
   assert.equal(card?.handleMouse?.({ type: "click", x: 0, y: 1 } as never), undefined);
 
-  const simpleTabX = 1 + visibleWidth("🤌 Speak like you eat   <bold><accent>[ ELI5 ]</accent></bold>  ");
-  assert.deepEqual(card?.handleMouse?.({ type: "click", x: simpleTabX, y: 1 } as never), { handled: true });
-  assert.match(card?.render(120).join("\n") ?? "", /<bold><accent>\[ Light \]<\/accent><\/bold>/);
-  assert.match(card?.render(120).join("\n") ?? "", /Simple text/);
-  assert.match(secondCard?.render(120).join("\n") ?? "", /Simple text/);
+  const rewriteTabX = 1 + visibleWidth("🤌 Speak like you eat   ");
+  assert.deepEqual(card?.handleMouse?.({ type: "click", x: rewriteTabX, y: 1 } as never), { handled: true });
+  assert.match(card?.render(120).join("\n") ?? "", /<bold><accent>\[ ELI5 \]<\/accent><\/bold>/);
+  assert.match(card?.render(120).join("\n") ?? "", /Rewrite text/);
+  assert.match(secondCard?.render(120).join("\n") ?? "", /Rewrite text/);
 
   const testContext = createContext({ cwd: "/test", branch: [] });
   extension.shortcut.handler(testContext.context);
   assert.deepEqual(testContext.statusUpdates, [{ key: "slye", text: undefined }]);
-  assert.match(card?.render(120).join("\n") ?? "", /Rewrite text/);
+  assert.match(card?.render(120).join("\n") ?? "", /Simple text/);
 });
 
 test("right-aligns model labels when they fit and leaves narrow headings unchanged", () => {
@@ -1321,7 +1321,7 @@ test("right-aligns model labels when they fit and leaves narrow headings unchang
     assert.ok((narrowCard?.render(20) ?? []).every((line) => visibleWidth(line) <= 20));
   }
 
-  const tabbedHeading = "🤌 Speak like you eat   [ ELI5 ]  Light";
+  const tabbedHeading = "🤌 Speak like you eat   ELI5  [ Light ]";
   const label = "Test model";
   const minimumCardWidth = visibleWidth(tabbedHeading) + 2 + visibleWidth(label) + 2;
   assert.match(card?.render(minimumCardWidth).join("\n") ?? "", /Test model/);

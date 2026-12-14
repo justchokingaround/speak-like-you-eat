@@ -65,7 +65,7 @@ type ManualTargetInspection =
 
 export default function speakLikeYouEat(pi: ExtensionAPI, options?: { tabs?: boolean }): void {
   const tabs = options?.tabs !== false;
-  let activeTab: SlyeTab = "rewrite";
+  let activeTab: SlyeTab = "simple";
   let hasShownStartupWarning = false;
   let hasShownProcessingWarning = false;
   const inFlightTargetEntryIds = new Set<string>();
